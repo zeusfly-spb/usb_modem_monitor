@@ -133,7 +133,9 @@ class TrafficMonitorService : Service() {
                     continue
                 }
 
+                @Suppress("NewApi")
                 val currentRx = TrafficStats.getRxBytes(IFACE)
+                @Suppress("NewApi")
                 val currentTx = TrafficStats.getTxBytes(IFACE)
 
                 if ((currentRx < 0) || (currentTx < 0)) {
@@ -174,13 +176,13 @@ class TrafficMonitorService : Service() {
                 val uploadedBytes = (currentTx - startTx).coerceAtLeast(0L)
 
                 val downloadMbps = if (currentRx >= previousRx) {
-                    (currentRx - previousRx) * 8.0 / deltaTime / 1000.0
+                    ((currentRx - previousRx) * 8.0) / deltaTime / 1000.0
                 } else {
                     0.0
                 }
 
                 val uploadMbps = if (currentTx >= previousTx) {
-                    (currentTx - previousTx) * 8.0 / deltaTime / 1000.0
+                    ((currentTx - previousTx) * 8.0) / deltaTime / 1000.0
                 } else {
                     0.0
                 }
@@ -218,7 +220,7 @@ class TrafficMonitorService : Service() {
     private fun usbBaseStats(): MonitorStats = MonitorStats(
         connected = usbConnected,
         configured = usbConfigured,
-        rndis = usbRndis
+        rndis = usbRndis,
     )
 
     private fun publishIdle() {
@@ -240,15 +242,13 @@ class TrafficMonitorService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "USB Modem Monitor",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "USB Modem Monitor",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(channel)
     }
 
     private fun createNotification(text: String): Notification {

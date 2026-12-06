@@ -62,8 +62,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -209,30 +211,29 @@ fun MonitorScreen(onExit: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     label = "Download",
                     value = formatMbps(stats.downloadMbps),
+                    peakValue = formatMbps(stats.maxDownloadMbps),
                     containerColor = colorScheme.primaryContainer,
                     contentColor = colorScheme.onPrimaryContainer,
-                    labelColor = colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    labelColor = colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    fontSize = 20.sp,
                 )
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     label = "Upload",
                     value = formatMbps(stats.uploadMbps),
+                    peakValue = formatMbps(stats.maxUploadMbps),
                     containerColor = colorScheme.tertiaryContainer,
                     contentColor = colorScheme.onTertiaryContainer,
-                    labelColor = colorScheme.onTertiaryContainer.copy(alpha = 0.75f)
+                    labelColor = colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                    fontSize = 20.sp,
                 )
             }
+
+            SpeedChartCard(speedHistory = stats.speedHistory)
 
             TrafficCard(
                 downloaded = formatBytes(stats.downloadedBytes),
                 uploaded = formatBytes(stats.uploadedBytes)
-            )
-
-            SpeedChartCard(speedHistory = stats.speedHistory)
-
-            PeakCard(
-                maxDownloadMbps = stats.maxDownloadMbps,
-                maxUploadMbps = stats.maxUploadMbps
             )
 
             FilledTonalButton(
@@ -358,9 +359,11 @@ private fun MetricCard(
     modifier: Modifier = Modifier,
     label: String,
     value: String,
+    peakValue: String? = null,
     containerColor: Color,
     contentColor: Color,
-    labelColor: Color
+    labelColor: Color,
+    fontSize: TextUnit = 20.sp,
 ) {
     Card(
         modifier = modifier,
@@ -376,11 +379,11 @@ private fun MetricCard(
         ) {
             Text(
                 text = label.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = labelColor,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             AnimatedContent(
                 targetState = value,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -390,13 +393,27 @@ private fun MetricCard(
             ) { text ->
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = fontSize,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = contentColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (peakValue != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Пик: $peakValue",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = labelColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -491,13 +508,32 @@ private fun SpeedChartCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LegendItem(label = "↓ Down", color = MaterialTheme.colorScheme.primary)
-                    LegendItem(label = "↑ Up", color = MaterialTheme.colorScheme.tertiary)
+                if (speedHistory.size >= 2) {
+                    val maxVal = speedHistory.maxOf { maxOf(it.downloadMbps, it.uploadMbps) }
+                    Text(
+                        text = "Макс: ${formatMbps(maxVal)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Legenda с бейджами
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LegendBadge(
+                    label = "↓ Down",
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                LegendBadge(
+                    label = "↑ Up",
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -610,72 +646,26 @@ private fun SpeedChartCard(
 }
 
 @Composable
-private fun LegendItem(label: String, color: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+private fun LegendBadge(label: String, color: Color) {
+    Surface(
+        shape = CircleShape,
+        color = color.copy(alpha = 0.15f),
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(color, CircleShape),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun PeakCard(
-    maxDownloadMbps: Double,
-    maxUploadMbps: Double,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = "Пиковые показатели",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(color, CircleShape),
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    label = "Пик Download",
-                    value = formatMbps(maxDownloadMbps),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                )
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    label = "Пик Upload",
-                    value = formatMbps(maxUploadMbps),
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    labelColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-                )
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
