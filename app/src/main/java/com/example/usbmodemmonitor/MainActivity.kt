@@ -5,10 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.TrafficStats
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.usbmodemmonitor.ui.theme.USBModemMonitorTheme
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -44,6 +41,7 @@ class MainActivity : ComponentActivity() {
             usbConnected = intent.getBooleanExtra("connected", false)
             usbConfigured = intent.getBooleanExtra("configured", false)
             rndisActive = intent.getBooleanExtra("rndis", false)
+
             if (rndisActive) {
                 val serviceIntent = Intent(
                     this@MainActivity,
@@ -128,87 +126,8 @@ fun MonitorScreen(
     configured: Boolean,
     rndis: Boolean
 ) {
-    var downloadMbps by remember { mutableStateOf(0.0) }
-    var uploadMbps by remember { mutableStateOf(0.0) }
+    val stats by MonitorRepository.stats.collectAsState()
 
-    var downloadedBytes by remember { mutableStateOf(0L) }
-    var uploadedBytes by remember { mutableStateOf(0L) }
-
-    var elapsedSeconds by remember { mutableStateOf(0L) }
-
-    // Мониторинг USB RNDIS
-    LaunchedEffect(rndis) {
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !rndis) {
-            downloadMbps = 0.0
-            uploadMbps = 0.0
-            downloadedBytes = 0L
-            uploadedBytes = 0L
-            elapsedSeconds = 0L
-
-            return@LaunchedEffect
-        }
-
-        // Начальные системные счётчики
-        val startRx = TrafficStats.getRxBytes("rndis0")
-        val startTx = TrafficStats.getTxBytes("rndis0")
-
-        if (startRx < 0 || startTx < 0) {
-            return@LaunchedEffect
-        }
-
-        var previousRx = startRx
-        var previousTx = startTx
-
-        val startTime = SystemClock.elapsedRealtime()
-        var previousTime = startTime
-
-        while (true) {
-            delay(1000)
-
-            val currentRx = TrafficStats.getRxBytes("rndis0")
-            val currentTx = TrafficStats.getTxBytes("rndis0")
-            val currentTime = SystemClock.elapsedRealtime()
-
-            if (currentRx < 0 || currentTx < 0) {
-                continue
-            }
-
-            val deltaTime =
-                (currentTime - previousTime).coerceAtLeast(1L)
-
-            // RX телефона — Upload компьютера
-            uploadedBytes =
-                (currentRx - startRx).coerceAtLeast(0L)
-
-            // TX телефона — Download компьютера
-            downloadedBytes =
-                (currentTx - startTx).coerceAtLeast(0L)
-
-            uploadMbps = if (currentRx >= previousRx) {
-                (currentRx - previousRx) * 8.0 /
-                        deltaTime / 1000.0
-            } else {
-                0.0
-            }
-
-            downloadMbps = if (currentTx >= previousTx) {
-                (currentTx - previousTx) * 8.0 /
-                        deltaTime / 1000.0
-            } else {
-                0.0
-            }
-
-            elapsedSeconds =
-                (currentTime - startTime) / 1000L
-
-            previousRx = currentRx
-            previousTx = currentTx
-            previousTime = currentTime
-        }
-    }
-
-    // Состояние USB
     val status = when {
         !connected -> "USB отключён"
         !configured -> "USB подключён, настройка..."
@@ -216,18 +135,16 @@ fun MonitorScreen(
         else -> "USB подключён, модем не обнаружен"
     }
 
-    // Форматирование скорости Download
-    val downloadSpeedText = if (downloadMbps < 1.0) {
-        "%.2f Кбит/с".format(downloadMbps * 1000.0)
+    val downloadSpeedText = if (stats.downloadMbps < 1.0) {
+        "%.2f Кбит/с".format(stats.downloadMbps * 1000.0)
     } else {
-        "%.2f Мбит/с".format(downloadMbps)
+        "%.2f Мбит/с".format(stats.downloadMbps)
     }
 
-    // Форматирование скорости Upload
-    val uploadSpeedText = if (uploadMbps < 1.0) {
-        "%.2f Кбит/с".format(uploadMbps * 1000.0)
+    val uploadSpeedText = if (stats.uploadMbps < 1.0) {
+        "%.2f Кбит/с".format(stats.uploadMbps * 1000.0)
     } else {
-        "%.2f Мбит/с".format(uploadMbps)
+        "%.2f Мбит/с".format(stats.uploadMbps)
     }
 
     Scaffold(
@@ -299,9 +216,9 @@ fun MonitorScreen(
 
                         Text(
                             text = "%02d:%02d:%02d".format(
-                                elapsedSeconds / 3600,
-                                (elapsedSeconds % 3600) / 60,
-                                elapsedSeconds % 60
+                                stats.elapsedSeconds / 3600,
+                                (stats.elapsedSeconds % 3600) / 60,
+                                stats.elapsedSeconds % 60
                             ),
                             style = MaterialTheme.typography.headlineMedium
                         )
@@ -369,7 +286,7 @@ fun MonitorScreen(
 
                             Text(
                                 text = "%.2f МБ".format(
-                                    downloadedBytes / (1024.0 * 1024.0)
+                                    stats.downloadedBytes / (1024.0 * 1024.0)
                                 )
                             )
                         }
@@ -382,7 +299,7 @@ fun MonitorScreen(
 
                             Text(
                                 text = "%.2f МБ".format(
-                                    uploadedBytes / (1024.0 * 1024.0)
+                                    stats.uploadedBytes / (1024.0 * 1024.0)
                                 )
                             )
                         }
