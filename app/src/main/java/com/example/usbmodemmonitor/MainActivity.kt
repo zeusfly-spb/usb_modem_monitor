@@ -1,148 +1,102 @@
-
 package com.example.usbmodemmonitor
 
-import android.content.BroadcastReceiver
-import android.content.Context
+import android.Manifest
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.usbmodemmonitor.ui.theme.USBModemMonitorTheme
 
 class MainActivity : ComponentActivity() {
 
-    companion object {
-        private const val TAG = "USBMonitor"
-        private const val USB_STATE =
-            "android.hardware.usb.action.USB_STATE"
-    }
-
-    private var usbConnected by mutableStateOf(false)
-    private var usbConfigured by mutableStateOf(false)
-    private var rndisActive by mutableStateOf(false)
-
-    private var receiverRegistered = false
-
-    private val usbReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            usbConnected = intent.getBooleanExtra("connected", false)
-            usbConfigured = intent.getBooleanExtra("configured", false)
-            rndisActive = intent.getBooleanExtra("rndis", false)
-
-
-            Log.i(
-                TAG,
-                "USB: connected=$usbConnected, " +
-                        "configured=$usbConfigured, rndis=$rndisActive"
-            )
-        }
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        startMonitorService()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge()
-        registerUsbReceiver()
+        ensureNotificationPermissionAndStartService()
 
-        val serviceIntent = Intent(
-            this,
-            TrafficMonitorService::class.java
-        )
+        setContent {
+            USBModemMonitorTheme {
+                MonitorScreen()
+            }
+        }
+    }
 
+    private fun ensureNotificationPermissionAndStartService() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (granted) {
+                startMonitorService()
+            } else {
+                notificationPermissionLauncher.launch(
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            }
+        } else {
+            startMonitorService()
+        }
+    }
+
+    private fun startMonitorService() {
+        val serviceIntent = Intent(this, TrafficMonitorService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)
         } else {
             startService(serviceIntent)
         }
-
-        setContent {
-            USBModemMonitorTheme {
-                MonitorScreen(
-                    connected = usbConnected,
-                    configured = usbConfigured,
-                    rndis = rndisActive
-                )
-            }
-        }
-    }
-
-    private fun registerUsbReceiver() {
-        val filter = IntentFilter(USB_STATE)
-
-        val stickyIntent = if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(
-                usbReceiver,
-                filter,
-                Context.RECEIVER_EXPORTED
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(usbReceiver, filter)
-        }
-
-        receiverRegistered = true
-
-        Log.i(TAG, "USB_STATE receiver registered")
-
-        stickyIntent?.let {
-            usbReceiver.onReceive(this, it)
-        } ?: Log.i(TAG, "No sticky USB_STATE broadcast")
-    }
-
-    override fun onDestroy() {
-        if (receiverRegistered) {
-            unregisterReceiver(usbReceiver)
-            receiverRegistered = false
-        }
-
-        super.onDestroy()
     }
 }
 
 @Composable
-fun MonitorScreen(
-    connected: Boolean,
-    configured: Boolean,
-    rndis: Boolean
-) {
+fun MonitorScreen() {
     val stats by MonitorRepository.stats.collectAsState()
 
     val status = when {
-        !connected -> "USB отключён"
-        !configured -> "USB подключён, настройка..."
-        rndis -> "USB RNDIS активен"
-        else -> "USB подключён, модем не обнаружен"
+        stats.rndis && Build.VERSION.SDK_INT < Build.VERSION_CODES.S ->
+            "USB RNDIS активен (счётчики требуют Android 12+)"
+        else -> stats.statusText
     }
 
-    val downloadSpeedText = if (stats.downloadMbps < 1.0) {
-        "%.2f Кбит/с".format(stats.downloadMbps * 1000.0)
-    } else {
-        "%.2f Мбит/с".format(stats.downloadMbps)
-    }
-
-    val uploadSpeedText = if (stats.uploadMbps < 1.0) {
-        "%.2f Кбит/с".format(stats.uploadMbps * 1000.0)
-    } else {
-        "%.2f Мбит/с".format(stats.uploadMbps)
-    }
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize()
-    ) { innerPadding ->
-
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -150,7 +104,6 @@ fun MonitorScreen(
                 .padding(12.dp),
             contentAlignment = Alignment.TopCenter
         ) {
-
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -162,14 +115,11 @@ fun MonitorScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             ) {
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
-
-                    // Заголовок
                     Text(
                         text = "USB Modem Monitor",
                         style = MaterialTheme.typography.titleLarge,
@@ -188,10 +138,8 @@ fun MonitorScreen(
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
-
                     HorizontalDivider()
 
-                    // Время сессии
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,9 +151,7 @@ fun MonitorScreen(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-
                         Spacer(modifier = Modifier.height(8.dp))
-
                         Text(
                             text = "%02d:%02d:%02d".format(
                                 stats.elapsedSeconds / 3600,
@@ -218,13 +164,11 @@ fun MonitorScreen(
 
                     HorizontalDivider()
 
-                    // Скорость Download / Upload
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 20.dp)
                     ) {
-
                         Column(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -233,11 +177,9 @@ fun MonitorScreen(
                                 text = "Download",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
                             Spacer(modifier = Modifier.height(8.dp))
-
                             Text(
-                                text = downloadSpeedText,
+                                text = formatMbps(stats.downloadMbps),
                                 style = MaterialTheme.typography.titleLarge
                             )
                         }
@@ -250,11 +192,9 @@ fun MonitorScreen(
                                 text = "Upload",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
                             Spacer(modifier = Modifier.height(8.dp))
-
                             Text(
-                                text = uploadSpeedText,
+                                text = formatMbps(stats.uploadMbps),
                                 style = MaterialTheme.typography.titleLarge
                             )
                         }
@@ -262,20 +202,17 @@ fun MonitorScreen(
 
                     HorizontalDivider()
 
-                    // Объём трафика
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-
                         Column {
                             Text(
                                 text = "Получено",
                                 style = MaterialTheme.typography.titleSmall
                             )
-
                             Text(
                                 text = "%.2f МБ".format(
                                     stats.downloadedBytes / (1024.0 * 1024.0)
@@ -288,7 +225,6 @@ fun MonitorScreen(
                                 text = "Отправлено",
                                 style = MaterialTheme.typography.titleSmall
                             )
-
                             Text(
                                 text = "%.2f МБ".format(
                                     stats.uploadedBytes / (1024.0 * 1024.0)
