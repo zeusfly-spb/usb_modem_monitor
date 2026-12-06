@@ -42,25 +42,6 @@ class MainActivity : ComponentActivity() {
             usbConfigured = intent.getBooleanExtra("configured", false)
             rndisActive = intent.getBooleanExtra("rndis", false)
 
-            if (rndisActive) {
-                val serviceIntent = Intent(
-                    this@MainActivity,
-                    TrafficMonitorService::class.java
-                )
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-            } else {
-                stopService(
-                    Intent(
-                        this@MainActivity,
-                        TrafficMonitorService::class.java
-                    )
-                )
-            }
 
             Log.i(
                 TAG,
@@ -75,6 +56,17 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         registerUsbReceiver()
+
+        val serviceIntent = Intent(
+            this,
+            TrafficMonitorService::class.java
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
 
         setContent {
             USBModemMonitorTheme {
