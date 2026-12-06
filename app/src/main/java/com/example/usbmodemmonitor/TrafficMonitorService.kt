@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 class TrafficMonitorService : Service() {
 
     companion object {
+        const val ACTION_STOP = "com.example.usbmodemmonitor.action.STOP"
         private const val CHANNEL_ID = "usb_monitor_channel"
         private const val NOTIFICATION_ID = 1001
         private const val TAG = "USBMonitor"
@@ -85,6 +86,11 @@ class TrafficMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+
         startForeground(NOTIFICATION_ID, createNotification(idleNotificationText()))
 
         if (monitoringJob?.isActive != true) {
@@ -92,6 +98,18 @@ class TrafficMonitorService : Service() {
         }
 
         return START_STICKY
+    }
+
+    private fun shutdown() {
+        monitoringJob?.cancel()
+        monitoringJob = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
     }
 
     private fun startMonitoring() {
@@ -143,17 +161,18 @@ class TrafficMonitorService : Service() {
 
                 val deltaTime = (currentTime - previousTime).coerceAtLeast(1L)
 
-                // С точки зрения ПК: Rx модема = upload, Tx = download
-                val uploadedBytes = (currentRx - startRx).coerceAtLeast(0L)
-                val downloadedBytes = (currentTx - startTx).coerceAtLeast(0L)
+                // На rndis0 при USB-tethering:
+                // Rx = байты к хосту (ПК) = Download, Tx = байты от хоста = Upload.
+                val downloadedBytes = (currentRx - startRx).coerceAtLeast(0L)
+                val uploadedBytes = (currentTx - startTx).coerceAtLeast(0L)
 
-                val uploadMbps = if (currentRx >= previousRx) {
+                val downloadMbps = if (currentRx >= previousRx) {
                     (currentRx - previousRx) * 8.0 / deltaTime / 1000.0
                 } else {
                     0.0
                 }
 
-                val downloadMbps = if (currentTx >= previousTx) {
+                val uploadMbps = if (currentTx >= previousTx) {
                     (currentTx - previousTx) * 8.0 / deltaTime / 1000.0
                 } else {
                     0.0
@@ -222,11 +241,22 @@ class TrafficMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val stopIntent = Intent(this, TrafficMonitorService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("USB Modem Monitor")
             .setContentText(text)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(contentIntent)
+            .addAction(0, "Выйти", stopPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

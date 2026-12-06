@@ -40,7 +40,23 @@ object MonitorRepository {
 
 fun formatMbps(mbps: Double): String =
     if (mbps < 1.0) {
-        "%.2f Кбит/с".format(mbps * 1000.0)
+        "%.2f кбит/с".format(mbps * 1000.0)
     } else {
         "%.2f Мбит/с".format(mbps)
     }
+
+fun formatBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb < 1024.0) {
+        "%.2f МБ".format(mb)
+    } else {
+        "%.2f ГБ".format(mb / 1024.0)
+    }
+}
+
+fun formatSessionTime(elapsedSeconds: Long): String =
+    "%02d:%02d:%02d".format(
+        elapsedSeconds / 3600,
+        (elapsedSeconds % 3600) / 60,
+        elapsedSeconds % 60
+    )

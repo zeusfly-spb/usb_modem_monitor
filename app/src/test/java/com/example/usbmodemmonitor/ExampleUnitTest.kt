@@ -45,7 +45,7 @@ class ExampleUnitTest {
 
     @Test
     fun formatMbps_switchesUnits() {
-        assertEquals("%.2f Кбит/с".format(500.0), formatMbps(0.5))
+        assertEquals("%.2f кбит/с".format(500.0), formatMbps(0.5))
         assertEquals("%.2f Мбит/с".format(1.5), formatMbps(1.5))
     }
 }
