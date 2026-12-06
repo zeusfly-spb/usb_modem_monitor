@@ -55,7 +55,7 @@ class TrafficMonitorService : Service() {
             Log.i(
                 TAG,
                 "USB: connected=$usbConnected, configured=$usbConfigured, " +
-                    "rndis=$usbRndis, active=$rndisActive"
+                    "rndis=$usbRndis, active=$rndisActive",
             )
 
             if (!rndisActive) {
@@ -74,7 +74,7 @@ class TrafficMonitorService : Service() {
     private fun registerUsbReceiver() {
         val filter = IntentFilter(USB_STATE)
         val stickyIntent = if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(usbReceiver, filter, Context.RECEIVER_EXPORTED)
+            registerReceiver(usbReceiver, filter, RECEIVER_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(usbReceiver, filter)
@@ -103,12 +103,7 @@ class TrafficMonitorService : Service() {
     private fun shutdown() {
         monitoringJob?.cancel()
         monitoringJob = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -121,12 +116,18 @@ class TrafficMonitorService : Service() {
             var previousTx = 0L
             var startTime = 0L
             var previousTime = 0L
+            var maxDownloadMbps = 0.0
+            var maxUploadMbps = 0.0
+            val speedHistory = ArrayDeque<SpeedPoint>()
 
             while (isActive) {
-                delay(1000)
+                delay(1000L)
 
-                if (!rndisActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                if (!rndisActive || (Build.VERSION.SDK_INT < Build.VERSION_CODES.S)) {
                     sessionStarted = false
+                    maxDownloadMbps = 0.0
+                    maxUploadMbps = 0.0
+                    speedHistory.clear()
                     publishIdle()
                     updateNotification(idleNotificationText())
                     continue
@@ -135,8 +136,11 @@ class TrafficMonitorService : Service() {
                 val currentRx = TrafficStats.getRxBytes(IFACE)
                 val currentTx = TrafficStats.getTxBytes(IFACE)
 
-                if (currentRx < 0 || currentTx < 0) {
+                if ((currentRx < 0) || (currentTx < 0)) {
                     sessionStarted = false
+                    maxDownloadMbps = 0.0
+                    maxUploadMbps = 0.0
+                    speedHistory.clear()
                     publishIdle()
                     updateNotification(idleNotificationText())
                     continue
@@ -152,6 +156,9 @@ class TrafficMonitorService : Service() {
                     startTime = currentTime
                     previousTime = currentTime
                     sessionStarted = true
+                    maxDownloadMbps = 0.0
+                    maxUploadMbps = 0.0
+                    speedHistory.clear()
 
                     val stats = usbBaseStats().copy(active = true)
                     MonitorRepository.update(stats)
@@ -178,13 +185,24 @@ class TrafficMonitorService : Service() {
                     0.0
                 }
 
+                maxDownloadMbps = maxOf(maxDownloadMbps, downloadMbps)
+                maxUploadMbps = maxOf(maxUploadMbps, uploadMbps)
+
+                speedHistory.add(SpeedPoint(downloadMbps, uploadMbps))
+                if (speedHistory.size > 60) {
+                    speedHistory.removeFirst()
+                }
+
                 val stats = usbBaseStats().copy(
                     active = true,
                     downloadMbps = downloadMbps,
                     uploadMbps = uploadMbps,
+                    maxDownloadMbps = maxDownloadMbps,
+                    maxUploadMbps = maxUploadMbps,
+                    speedHistory = speedHistory.toList(),
                     downloadedBytes = downloadedBytes,
                     uploadedBytes = uploadedBytes,
-                    elapsedSeconds = (currentTime - startTime) / 1000L
+                    elapsedSeconds = (currentTime - startTime) / 1000L,
                 )
 
                 MonitorRepository.update(stats)

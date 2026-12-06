@@ -4,6 +4,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class SpeedPoint(
+    val downloadMbps: Double,
+    val uploadMbps: Double,
+)
+
 data class MonitorStats(
     val connected: Boolean = false,
     val configured: Boolean = false,
@@ -11,9 +16,12 @@ data class MonitorStats(
     val active: Boolean = false,
     val downloadMbps: Double = 0.0,
     val uploadMbps: Double = 0.0,
+    val maxDownloadMbps: Double = 0.0,
+    val maxUploadMbps: Double = 0.0,
+    val speedHistory: List<SpeedPoint> = emptyList(),
     val downloadedBytes: Long = 0L,
     val uploadedBytes: Long = 0L,
-    val elapsedSeconds: Long = 0L
+    val elapsedSeconds: Long = 0L,
 ) {
     val rndisActive: Boolean
         get() = connected && configured && rndis
@@ -58,5 +66,5 @@ fun formatSessionTime(elapsedSeconds: Long): String =
     "%02d:%02d:%02d".format(
         elapsedSeconds / 3600,
         (elapsedSeconds % 3600) / 60,
-        elapsedSeconds % 60
+        elapsedSeconds % 60,
     )

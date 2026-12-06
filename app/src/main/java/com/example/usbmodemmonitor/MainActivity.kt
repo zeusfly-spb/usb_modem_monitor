@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,8 +54,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,11 +112,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startMonitorService() {
         val serviceIntent = Intent(this, TrafficMonitorService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
-        }
+        startForegroundService(serviceIntent)
     }
 
     private fun exitAppCompletely() {
@@ -134,8 +136,6 @@ fun MonitorScreen(onExit: () -> Unit) {
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as ComponentActivity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.background.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
                 colorScheme.background.luminance() > 0.5f
         }
@@ -226,6 +226,13 @@ fun MonitorScreen(onExit: () -> Unit) {
             TrafficCard(
                 downloaded = formatBytes(stats.downloadedBytes),
                 uploaded = formatBytes(stats.uploadedBytes)
+            )
+
+            SpeedChartCard(speedHistory = stats.speedHistory)
+
+            PeakCard(
+                maxDownloadMbps = stats.maxDownloadMbps,
+                maxUploadMbps = stats.maxUploadMbps
             )
 
             FilledTonalButton(
@@ -451,6 +458,224 @@ private fun TrafficRow(label: String, value: String) {
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+private fun SpeedChartCard(
+    speedHistory: List<SpeedPoint>,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "График скорости",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LegendItem(label = "↓ Down", color = MaterialTheme.colorScheme.primary)
+                    LegendItem(label = "↑ Up", color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val downloadColor = MaterialTheme.colorScheme.primary
+            val uploadColor = MaterialTheme.colorScheme.tertiary
+            val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+
+            if (speedHistory.size < 2) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Ожидание данных графика...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                val maxVal = speedHistory.maxOf { maxOf(it.downloadMbps, it.uploadMbps) }.coerceAtLeast(0.01)
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                ) {
+                    val width = size.width
+                    val height = size.height
+
+                    val gridLines = 3
+                    for (i in 0..gridLines) {
+                        val y = height * i / gridLines
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(width, y),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                        )
+                    }
+
+                    val pointsCount = speedHistory.size
+                    val stepX = width / (pointsCount - 1).coerceAtLeast(1)
+
+                    val downloadPath = Path()
+                    val downloadFillPath = Path()
+                    val uploadPath = Path()
+                    val uploadFillPath = Path()
+
+                    speedHistory.forEachIndexed { index, point ->
+                        val x = index * stepX
+                        val yDown = (height - (point.downloadMbps / maxVal * height)).toFloat()
+                        val yUp = (height - (point.uploadMbps / maxVal * height)).toFloat()
+
+                        if (index == 0) {
+                            downloadPath.moveTo(x, yDown)
+                            downloadFillPath.moveTo(x, height)
+                            downloadFillPath.lineTo(x, yDown)
+
+                            uploadPath.moveTo(x, yUp)
+                            uploadFillPath.moveTo(x, height)
+                            uploadFillPath.lineTo(x, yUp)
+                        } else {
+                            downloadPath.lineTo(x, yDown)
+                            downloadFillPath.lineTo(x, yDown)
+
+                            uploadPath.lineTo(x, yUp)
+                            uploadFillPath.lineTo(x, yUp)
+                        }
+
+                        if (index == pointsCount - 1) {
+                            downloadFillPath.lineTo(x, height)
+                            downloadFillPath.close()
+
+                            uploadFillPath.lineTo(x, height)
+                            uploadFillPath.close()
+                        }
+                    }
+
+                    drawPath(
+                        path = downloadFillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(downloadColor.copy(alpha = 0.25f), downloadColor.copy(alpha = 0.0f)),
+                        ),
+                    )
+                    drawPath(
+                        path = downloadPath,
+                        color = downloadColor,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+
+                    drawPath(
+                        path = uploadFillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(uploadColor.copy(alpha = 0.20f), uploadColor.copy(alpha = 0.0f)),
+                        ),
+                    )
+                    drawPath(
+                        path = uploadPath,
+                        color = uploadColor,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(label: String, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(color, CircleShape),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PeakCard(
+    maxDownloadMbps: Double,
+    maxUploadMbps: Double,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Пиковые показатели",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    label = "Пик Download",
+                    value = formatMbps(maxDownloadMbps),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    label = "Пик Upload",
+                    value = formatMbps(maxUploadMbps),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    labelColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                )
+            }
         }
     }
 }
